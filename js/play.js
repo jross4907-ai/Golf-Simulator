@@ -132,7 +132,7 @@ export class Game {
     this.input = v; if (!this.own) save(s => { s.profile.input = v; s.profile.t = Date.now(); }); const box = $(this.root, '.cam'); box.hidden = v !== 'camera'; if (v !== 'camera') { this.live?.stop(); this.live = this.wt = null; if (this.H) this.status(); return; }
     this.live = new Live($(box, 'video'), $(box, 'canvas')); this.live.mirror = true; const p = this.p;
     this.wt = new Watcher({ left: p.left, view: this.round.view || 'auto', heightIn: p.heightIn, mode: this.kind === 'putt' || this.kind === 'chip' ? 'mini' : 'full', wait: .5, keep: false, on: {
-      state: (s, t) => { this.camMsg = t; if (this.st === 'aim') { this.status(); if (s === 'ready' && this.input === 'camera' && this.over.hidden) { beep(990, .15); say('Ready'); } } }, swing: (_, r) => this.fromCamera(pack(r)), mini: m => this.fromCamera({ k: 'mini', speed: m.speed }) } });
+      state: (s, t) => { this.camMsg = t; if (this.st === 'aim') { this.status(); if (s === 'ready' && this.input === 'camera' && this.over.hidden) { beep(990, .15); say('Ready'); } } }, swing: (_, r) => this.fromCamera(pack(r)), mini: m => this.fromCamera({ k: 'mini', speed: m.speed, side: m.side }) } });
     this.live.watcher = this.wt; try { await this.live.start({ onProgress: t => { if (t) { this.camMsg = t; this.status(); } } }); } catch (e) { this.live?.stop(); this.live = this.wt = null; this.camMsg = null; this.setInput('tap'); this.toast('Camera off', cameraProblem(e) + ' You can keep playing with the Swing button.', 7000); }
   }
   press() {
@@ -148,8 +148,8 @@ export class Game {
   strike(acc) { const p = this.m.p; this.m = null; $(this.root, '.pw').style.width = 0; const k = this.help.k; this.fire({ power: p, aimOff: acc * .07 * k, tilt: acc * .24 * k, loft: 0 }, false, Math.abs(acc) < .2 ? 'Pure strike' : ''); }
   /** A real swing from this camera or from the phone. */
   fromCamera(d) {
-    if (this.st !== 'aim' || !this.over.hidden) return; const k = this.help.k, pace = this.help.pace; let o, note = '';
-    if (d.k === 'mini' && this.kind === 'putt') { const v = clamp(+d.speed || 0, 1, 400) / 36 * 3.7, want = this.pv; o = { power: (v + (want - v) * pace) / this.scale, aimOff: gauss() * .012 * k, tilt: 0, loft: 0 }; note = v < want * .7 ? 'Your stroke was a bit short.' : v > want * 1.35 ? 'Your stroke was a bit long.' : 'Lovely pace.'; }
+    if (this.st !== 'aim' || !this.over.hidden) return; const k = this.help.k, pace = d.side === true ? Math.max(.75, this.help.pace) : this.help.pace; let o, note = '';
+    if (d.k === 'mini' && this.kind === 'putt') { const v = (clamp(+d.speed || 0, 1, 400) + 3) / 36 * 3.7, want = this.pv; o = { power: (v + (want - v) * pace) / this.scale, aimOff: gauss() * .012 * k, tilt: 0, loft: 0 }; note = v < want * .7 ? 'Your stroke was a bit short.' : v > want * 1.35 ? 'Your stroke was a bit long.' : 'Lovely pace.'; }
     else if (d.k === 'mini') { const hand = (+d.speed || 0) * .0568, p = clamp(hand / Math.max(9, this.pace('face') || 13), .05, 1) ** 1.6; o = { power: p + (this.power - p) * pace, aimOff: gauss() * .03 * k, tilt: 0, loft: 0 }; }
     else if (d.k === 'full' && d.e) {
       const view = d.view === 'dtl' ? 'dtl' : 'face', hand = clamp(+d.hand || 0, 1, 60); this.learn(view, hand); const raw = clamp(hand / (this.pace(view) || hand), .1, 1.12) ** 1.35, n = x => clamp(+d.e[x] || 0, -2, 2), base = clamp(raw + n('dp'), .08, 1.12);
