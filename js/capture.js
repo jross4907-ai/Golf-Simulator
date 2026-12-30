@@ -132,7 +132,7 @@ export class Live {
   }
   async cameras() { try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch { return []; } }
   loop() {
-    const v = this.v, step = () => { if (!this.on) return; if (v.readyState >= 2 && v.videoWidth) { const f = this.tr.detect(v, performance.now(), v.videoWidth, v.videoHeight); this.f = f; this.watcher?.push(f, v); this.fps = (this.fps || 20) * .95 + .05 * 1000 / Math.max(1, performance.now() - (this.lt || 0)); this.lt = performance.now(); } next(); };
+    const v = this.v, step = () => { if (!this.on) return; if (v.readyState >= 2 && v.videoWidth) { const f = this.tr.detect(v, performance.now(), v.videoWidth, v.videoHeight); this.f = f; if (!this.point?.(f)) this.watcher?.push(f, v); this.fps = (this.fps || 20) * .95 + .05 * 1000 / Math.max(1, performance.now() - (this.lt || 0)); this.lt = performance.now(); } next(); };
     const next = () => v.requestVideoFrameCallback ? v.requestVideoFrameCallback(step) : requestAnimationFrame(step); next();
   }
   paint() {

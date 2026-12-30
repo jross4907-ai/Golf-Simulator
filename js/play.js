@@ -6,6 +6,7 @@ import { Live, Watcher, cameraProblem } from './capture.js';
 import { swingEffects } from './analyze.js';
 import { FAULTS } from './faults.js';
 import { state, save, refSpeed, addSpeed } from './store.js';
+import { Hand } from './hand.js';
 import { say, hush, fx, unlock, beep } from './sound.js';
 import { link, setRole, setNeed, send } from './remote.js';
 
@@ -29,6 +30,7 @@ export class Game {
   <canvas class="map" width="150" height="260" aria-label="Hole map"></canvas>
   <div class="cam" hidden><canvas></canvas><video hidden muted playsinline></video></div>
   <div class="see" hidden><strong></strong><div class="track"><i class="mid"></i><i class="hand"></i></div><button class="alt"></button></div>
+  <button class="bag" aria-label="Golf bag, choose a club"><svg width="34" height="46" viewBox="0 0 34 46" aria-hidden="true"><path d="M12 14 9 3M17 14V2M22 14l4-10" stroke="#8b979c" stroke-width="2.4" fill="none"/><path d="M5 5.500 10 1l2 4zM15 1h6v4h-5zM24 2l6 1-3 5z" fill="#39464b"/><rect x="7" y="13" width="20" height="31" rx="5" fill="#d02f26"/><rect x="7" y="13" width="20" height="5" rx="2.500" fill="#8f1d17"/><rect x="11" y="27" width="12" height="11" rx="2" fill="#f4f1e6"/></svg><span><small>Golf bag</small><b></b></span></button>
   <div class="toast" role="status" aria-live="polite" hidden><strong></strong><span></span></div>
   <div class="bar">
     <div class="lie"><strong></strong><span></span></div>
@@ -37,12 +39,12 @@ export class Game {
     <div class="shot"><div class="meter"><i class="ok"></i><i class="sug"></i><i class="pw"></i><i class="mk"></i></div><button class="go">Swing</button><p class="msg"></p></div>
   </div>
 </div>
-<div class="over" hidden></div>`;
+<div class="over" hidden></div><div class="ptr" hidden><svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="25"/><circle class="fill" cx="30" cy="30" r="25" pathLength="100"/></svg></div>`; this.hand = new Hand();
     this.w = new World($(root, '.gl'), { left: p.left }); this.over = $(root, '.over'); this.map = $(root, '.map');
     this.ro = new ResizeObserver(() => this.w.size()); this.ro.observe(root);
     const hold = (sel, f) => { const b = $(root, sel); let t; const stop = () => clearTimeout(t); b.onpointerdown = e => { e.preventDefault(); unlock(); f(); const rep = () => { f(); t = setTimeout(rep, 70); }; t = setTimeout(rep, 380); }; b.onpointerup = b.onpointerleave = b.onpointercancel = stop; b.onclick = e => { if (e.detail === 0) f(); }; };
     hold('.aimL', () => this.turn(-1)); hold('.aimR', () => this.turn(1)); $(root, '.clubU').onclick = () => this.changeClub(-1); $(root, '.clubD').onclick = () => this.changeClub(1);
-    $(root, '.go').onpointerdown = e => { e.preventDefault(); unlock(); this.press(); }; $(root, '.go').onclick = e => { if (e.detail === 0) this.press(); }; $(root, '.gl').onpointerdown = () => { if (this.st === 'fly' || this.st === 'tour') this.press(); }; $(root, '.menu').onclick = () => this.menu(); $(root, '.alt').onclick = () => this.puttWith(!state().profile.puttTap);
+    $(root, '.go').onpointerdown = e => { e.preventDefault(); unlock(); this.press(); }; $(root, '.go').onclick = e => { if (e.detail === 0) this.press(); }; $(root, '.gl').onpointerdown = () => { if (this.st === 'fly' || this.st === 'tour') this.press(); }; $(root, '.menu').onclick = () => this.menu(); $(root, '.bag').onclick = () => this.openBag(); $(root, '.alt').onclick = () => this.puttWith(!state().profile.puttTap);
     this.key = e => {
       if (!this.over.hidden || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; const k = e.key;
       if (k === ' ' || k === 'Enter') { if (e.target.tagName === 'BUTTON' && !e.target.classList.contains('go')) return; e.preventDefault(); if (!e.repeat) { unlock(); this.press(); } }
@@ -69,6 +71,22 @@ export class Game {
     $(e, 'strong').textContent = tap ? '' : this.input === 'phone' ? 'Watch your phone for Ready' : this.camSt === 'ready' ? `Ready. ${what} now` : this.camSt === 'go' ? 'I see your stroke' : this.camMsg || 'Starting the camera'; $(e, 'strong').hidden = tap;
   }
   trace(x, thr, side) { const h = $(this.root, '.hand'); if (h) h.style.left = 50 + clamp((side ? 1 : this.dir) * x / 10, -1, 1) * 48 + '%'; }
+  // ---- pressing buttons with a raised hand
+  targets() {
+    const open = !this.over.hidden, list = open ? [...this.over.querySelectorAll('button')].filter(b => !/^(full|exit)$/.test(b.dataset.a || '') || b.classList.contains('main')) : this.st === 'aim' ? [...this.root.querySelectorAll('.bag,.aimL,.aimR')] : [];
+    return list.filter(b => !b.disabled && b.offsetParent).map(b => ({ b, r: b.getBoundingClientRect() }));
+  }
+  /** Returns true while a hand is pointing, so the frame is not read as a swing. */
+  pointer(f) {
+    const e = $(this.root, '.ptr'), can = this.input === 'camera' && (!this.over.hidden || this.st === 'aim' && !this.m), was = this.hand.on; if (!e) return false;
+    const at = can ? this.hand.push(f, this.over.hidden ? this.wt?.phase === 'go' ? .9 : .45 : .3) : (this.hand.off(), null); if (!at) { if (was || this.hit) { this.aimed(null); e.hidden = true; this.wt?.arm(); } return false; }
+    const R = this.root.getBoundingClientRect(), x = R.left + at.x * R.width, y = R.top + at.y * R.height, now = f ? f.t : this.pt || 0, gap = r => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)); this.pt = now;
+    if (!was) { this.wt?.arm(); fx.tick(); } e.hidden = false; e.style.left = at.x * 100 + '%'; e.style.top = at.y * 100 + '%'; if (!this.over.hidden) this.over.scrollTop += at.y > .94 ? 14 : at.y < .06 ? -14 : 0;
+    let best = null; for (const q of this.targets()) { const d = gap(q.r) - (q.b === this.hit ? 18 : 0); if (d < Math.max(36, R.height * .06) && (!best || d < best.d)) best = { d, b: q.b }; }
+    if ((best?.b || null) !== this.hit) this.aimed(best?.b || null, now); const aim = this.hit?.matches('.aimL,.aimR'), hold = aim && this.again ? 260 : 1300, k = this.hit && !(this.wait > now) ? clamp((now - Math.max(this.hit0, this.wait || 0)) / hold, 0, 1) : 0; e.style.setProperty('--k', k * 100);
+    if (k >= 1) { const b = this.hit; this.hit0 = now; this.again = true; if (!aim) { this.aimed(null); this.wait = now + 900; beep(880, .12); } b.click(); } return true;
+  }
+  aimed(b, now = 0) { this.hit?.classList.remove('aimed'); this.hit = b; this.hit0 = now; this.again = false; b?.classList.add('aimed'); }
   get help() { return HELP[this.round.help]; }
   // ---- setting up each shot
   startHole(resume) {
@@ -87,7 +105,7 @@ export class Game {
     if (this.range) { this.club ||= CLUBS[4]; const q = H.along(200); this.aim = Math.atan2(q.x - b.x, -(q.z - b.z)); this.power = 1; }
     else if (lie === S.GREEN || lie === S.FRINGE && pd < 12) { this.club = CLUBS[9]; this.kind = 'putt'; this.readPutt(); }
     else this.plan(pd, lie);
-    this.show(snap); this.wt?.arm(); this.root.classList.toggle('putting', this.kind === 'putt');
+    this.tip = this.range ? null : this.club; this.show(snap); this.wt?.arm(); this.root.classList.toggle('putting', this.kind === 'putt');
   }
   to(x, z) { return Math.atan2(x - this.b.x, -(z - this.b.z)); }
   sim(club, power, aim, rec) { const b = newBall(this.b.x, this.b.y, this.b.z); launch(b, { club, carry: this.carry(club) * power, aim }); run(b, this.H, this.wind, null, 1 / 60, rec); return b; }
@@ -121,14 +139,22 @@ export class Game {
     this.w.address({ ball: this.b, aim: this.aim, club: this.club, kind: this.kind, preview: pre, land, snap }); this.land = land; this.status(); this.need();
   }
   turn(s) { if (this.st !== 'aim' || this.m) return; this.aim += s * (this.kind === 'putt' ? .006 : .017); this.show(); }
-  changeClub(s) {
-    if (this.st !== 'aim' || this.m) return; const i = CLUBS.indexOf(this.club), j = clamp(i + s, this.lie() === S.TEE ? 0 : 1, this.range ? 8 : 9); if (i === j) return; this.club = CLUBS[j];
+  /** First and last club that make sense from here. */
+  span() { return [this.lie() === S.TEE ? 0 : 1, this.range ? 8 : 9]; }
+  changeClub(s) { this.setClub(clamp(CLUBS.indexOf(this.club) + s, ...this.span())); }
+  openBag() {
+    if (this.st !== 'aim' || this.m || !this.over.hidden) return; const [a, b] = this.span(), pd = this.pinD();
+    this.sheet(`<h2>Golf bag</h2><p>${this.range ? 'Pick any club.' : `${this.kind === 'putt' || pd < 12 ? ft(pd) : Math.round(pd) + ' yards'} to the hole.`}${this.tip ? ` My pick is the ${this.tip.name.toLowerCase()}.` : ''}</p><div class="clubs">${CLUBS.map((c, i) => i < a || i > b ? '' : `<button data-club="${i}" class="${c === this.club ? 'on' : ''}" aria-pressed="${c === this.club}"><strong>${c.name}</strong><span>${c.kind === 'putter' ? 'On the green' : `Flies ${Math.round(this.carry(c))} yds`}</span>${c === this.tip ? '<em>My pick</em>' : ''}</button>`).join('')}</div><div class="row"><button data-a="shut">Keep the ${this.club.name.toLowerCase()}</button></div>`);
+    this.wire(); this.over.querySelectorAll('[data-club]').forEach(x => x.onclick = () => { const i = +x.dataset.club; this.shut(); this.setClub(i); this.wt?.arm(); say(CLUBS[i].name); });
+  }
+  setClub(j) {
+    if (this.st !== 'aim' || this.m) return; const i = CLUBS.indexOf(this.club); if (i === j) return; this.club = CLUBS[j];
     if (this.club.kind === 'putter') { this.kind = 'putt'; this.readPutt(); } else { const pd = this.pinD(); this.kind = !this.range && this.club.id === 'SW' && pd < 34 ? 'chip' : 'full'; this.power = this.range ? 1 : this.carry(this.club) > pd * .95 ? this.fit(this.club, pd) : 1; if (this.kind !== 'putt' && i === 9) this.aim = this.to(this.H.pin.x, this.H.pin.z); } fx.tick(); this.show();
   }
   status() {
     const r = this.root, R = this.round, aim = this.st === 'aim', lie = this.lie(), pd = this.pinD(), putt = this.kind === 'putt'; this.seen();
     $(r, '.hud').dataset.st = this.st; $(r, '.lie strong').textContent = this.range ? 'Range' : putt ? ft(pd) : Math.round(pd) + ' yds'; $(r, '.lie span').textContent = this.range ? 'Flags every 50 yards' : `${LIE[lie]}, shot ${R.strokes + 1}`;
-    $(r, '.cn').textContent = this.club?.name || ''; const pl = R.scores.filter(Boolean), tot = pl.reduce((s, x) => s + x.s - x.par, 0); $(r, '.tot').textContent = this.range ? 'Practice' : R.focus && R.cam ? `Clean ${R.clean} of ${R.cam}` : pl.length ? `${rel(tot)} thru ${pl.length}` : 'First hole';
+    $(r, '.cn').textContent = $(r, '.bag b').textContent = this.club?.name || ''; $(r, '.bag').hidden = !aim; const pl = R.scores.filter(Boolean), tot = pl.reduce((s, x) => s + x.s - x.par, 0); $(r, '.tot').textContent = this.range ? 'Practice' : R.focus && R.cam ? `Clean ${R.clean} of ${R.cam}` : pl.length ? `${rel(tot)} thru ${pl.length}` : 'First hole';
     const wa = Math.atan2(this.wind[0], -this.wind[1]) - (this.aim || 0); $(r, '.wind svg').style.transform = `rotate(${wa}rad)`; $(r, '.wind span').textContent = this.windMph ? this.windMph + ' mph' : 'Calm'; $(r, '.wind').hidden = this.range;
     const g = $(r, '.go'), tap = this.tapping, m = $(r, '.msg'); g.hidden = aim && !tap && !this.m; $(r, '.meter').hidden = !(tap && aim);
     g.textContent = this.st === 'tour' ? 'Tee off' : this.st === 'fly' ? 'Skip' : this.m ? (this.m.s === 1 ? 'Set power' : 'Strike') : putt ? 'Putt' : this.kind === 'chip' ? 'Chip' : 'Swing';
@@ -143,7 +169,7 @@ export class Game {
     this.live = new Live($(box, 'video'), $(box, 'canvas')); this.live.mirror = true; const p = this.p;
     this.wt = new Watcher({ left: p.left, view: this.round.view || 'auto', heightIn: p.heightIn, mode: this.kind === 'putt' || this.kind === 'chip' ? 'mini' : 'full', wait: .5, keep: false, on: {
       trace: (x, h, e) => this.trace(x, h, e), state: (s, t) => { this.camMsg = t; this.camSt = s; if (this.st === 'aim') { this.status(); if (s === 'ready' && this.input === 'camera' && !this.tapping && this.over.hidden) { beep(990, .15); say('Ready'); } } }, swing: (_, r) => this.fromCamera(pack(r)), mini: m => this.fromCamera({ k: 'mini', speed: m.speed, side: m.side }) } });
-    this.live.watcher = this.wt; try { await this.live.start({ onProgress: t => { if (t) { this.camMsg = t; this.status(); } } }); } catch (e) { this.live?.stop(); this.live = this.wt = null; this.camMsg = null; this.setInput('tap'); this.toast('Camera off', cameraProblem(e) + ' You can keep playing with the Swing button.', 7000); }
+    this.live.watcher = this.wt; this.live.point = f => this.pointer(f); try { await this.live.start({ onProgress: t => { if (t) { this.camMsg = t; this.status(); } } }); } catch (e) { this.live?.stop(); this.live = this.wt = null; this.camMsg = null; this.setInput('tap'); this.toast('Camera off', cameraProblem(e) + ' You can keep playing with the Swing button.', 7000); }
   }
   press() {
     if (!this.over.hidden) return; if (this.st === 'tour') return this.aimShot(true); if (this.st === 'fly') { this.fast = true; return; } if (this.st !== 'aim' || !this.tapping) return;
@@ -224,7 +250,7 @@ export class Game {
     this.later(quiet ? 1400 : 2300, () => { this.toast(); this.afterHole(last); });
   }
   // ---- overlays
-  sheet(html) { this.over.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`; this.over.hidden = false; $(this.over, 'button.main,button')?.focus(); }
+  sheet(html) { this.over.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`; this.over.hidden = false; this.over.classList.toggle('far', this.input === 'camera'); if (this.input === 'camera') $(this.over, '.sheet').insertAdjacentHTML('beforeend', '<p class="raise">Raise one hand to point. Hold it on a button to press it.</p>'); $(this.over, 'button.main,button')?.focus(); }
   shut() { this.over.hidden = true; this.over.innerHTML = ''; }
   card(why) {
     const R = this.round; if (this.range) return; const half = (a, b, lab) => { const hs = HOLES.slice(a, b), sc = hs.map((h, i) => R.scores[a + i]), sum = f => sc.reduce((s, x) => s + (x ? f(x) : 0), 0); return `<div class="scroll"><table class="card"><thead><tr><th>Hole</th>${hs.map(h => `<th>${h.n}</th>`).join('')}<th>${lab}</th></tr></thead><tbody><tr><td>Par</td>${hs.map(h => `<td>${h.par}</td>`).join('')}<td>${hs.reduce((s, h) => s + h.par, 0)}</td></tr><tr class="you"><td>You</td>${sc.map(x => `<td>${x ? `<b class="${x.s < x.par ? 'under' : x.s === x.par ? 'even' : 'over'}">${x.s}</b>` : ''}</td>`).join('')}<td><b>${sum(x => x.s) || ''}</b></td></tr></tbody></table></div>`; };
@@ -238,7 +264,7 @@ ${why === 'end' && R.focus && R.cam ? `<p class="tipbox"><strong>${R.clean || 0}
   menu() {
     if (this.m) this.m = null; const o = (v, t, d) => `<label class="opt"><input type="radio" name="inp" value="${v}" ${this.input === v ? 'checked' : ''}><span><strong>${t}</strong>${d}</span></label>`;
     this.sheet(`<h2>${this.range ? 'Driving range' : 'Menu'}</h2><fieldset><legend>How you swing</legend>${o('tap', 'Swing button', 'Tap for power, tap again for accuracy.')}${o('camera', 'This camera', 'Make a real swing in front of this device.')}${o('phone', 'My phone is the camera', 'Best for TV. Your phone watches, this screen plays.')}</fieldset>
-<div class="row"><button class="main" data-a="shut">Keep playing</button>${this.range ? '' : '<button data-a="card">Scorecard</button>'}<button data-a="full">Full screen</button><button data-a="voice">Voice ${state().profile.voice ? 'on' : 'off'}</button><button data-a="exit">${this.range || this.own && !this.saves ? 'Leave' : 'Save and leave'}</button></div><p class="fine">Keys: space to swing, left and right to aim, up and down to change club, F for full screen, C for the scorecard. Putting version 5.</p>`);
+<div class="row"><button class="main" data-a="shut">Keep playing</button>${this.range ? '' : '<button data-a="card">Scorecard</button>'}<button data-a="full">Full screen</button><button data-a="voice">Voice ${state().profile.voice ? 'on' : 'off'}</button><button data-a="exit">${this.range || this.own && !this.saves ? 'Leave' : 'Save and leave'}</button></div><p class="fine">Keys: space to swing, left and right to aim, up and down to change club, F for full screen, C for the scorecard. Version 6.</p>`);
     this.over.querySelectorAll('[name=inp]').forEach(i => i.onchange = () => this.setInput(i.value)); this.wire();
   }
   wire() { this.over.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const a = b.dataset.a; if (a === 'full') return this.full(); if (a === 'voice') { save(s => s.profile.voice = !s.profile.voice); b.textContent = 'Voice ' + (state().profile.voice ? 'on' : 'off'); if (!state().profile.voice) hush(); return; } this.shut(); if (a === 'next') this.startHole(false); if (a === 'card') this.card(); if (a === 'exit') this.exit(); }); }
