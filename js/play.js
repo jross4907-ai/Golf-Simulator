@@ -136,7 +136,7 @@ export class Game {
     if (aim) { if (tap) m.textContent = this.m ? '' : hint; else if (this.input === 'phone') m.textContent = link.peers.some(p => p.role === 'camera') ? hint + ' Swing in front of your phone.' : 'Open this page on your phone and choose "Use this phone as the camera".'; else m.textContent = (this.camMsg || 'Starting the camera') + '. ' + hint; } else m.textContent = '';
     const sug = $(r, '.sug'); sug.style.left = (putt ? this.pv / this.scale : this.power) / 1.12 * 100 * .86 + 12 + '%'; sug.hidden = R.help === 'honest';
   }
-  need() { const mode = this.kind === 'full' ? 'full' : 'mini'; setNeed({ mode, driver: this.club.id === 'D', club: this.club.name, left: !!this.p.left, heightIn: this.p.heightIn }); if (this.wt && (this.wt.mode !== mode || this.wt.phase === 'cool')) { this.wt.mode = mode; this.wt.arm(); } if (this.wt) this.wt.driver = this.club.id === 'D'; }
+  need() { const mode = this.kind === 'full' ? 'full' : 'mini'; setNeed({ mode, driver: this.club.id === 'D', club: this.club.name, left: !!this.p.left, heightIn: this.p.heightIn }); if (this.wt && (this.wt.mode !== mode || this.wt.phase === 'cool')) { this.wt.mode = mode; this.wt.arm(); } if (this.wt) this.wt.chip = this.kind === 'chip'; if (this.wt) this.wt.driver = this.club.id === 'D'; }
   // ---- ways to swing
   async setInput(v) {
     this.input = v; if (!this.own) save(s => { s.profile.input = v; s.profile.t = Date.now(); }); const box = $(this.root, '.cam'); box.hidden = v !== 'camera'; if (v !== 'camera') { this.live?.stop(); this.live = this.wt = null; if (this.H) this.status(); return; }
@@ -158,7 +158,7 @@ export class Game {
   strike(acc) { const p = this.m.p; this.m = null; $(this.root, '.pw').style.width = 0; const k = this.help.k; this.fire({ power: p, aimOff: acc * .07 * k, tilt: acc * .24 * k, loft: 0 }, false, Math.abs(acc) < .2 ? 'Pure strike' : ''); }
   /** A real swing from this camera or from the phone. */
   fromCamera(d) {
-    if (this.st !== 'aim' || !this.over.hidden || this.tapping) return; const k = this.help.k, h0 = this.help.pace, pace = d.k !== 'mini' ? h0 : Math.max(d.side === true ? .8 : 0, h0 && h0 + .25); let o, note = '';
+    if (this.st !== 'aim' || !this.over.hidden || this.tapping) return; const k = this.help.k, h0 = this.help.pace, pace = d.k !== 'mini' ? h0 : d.side === true ? Math.max(.5, h0 * .9) : h0 * .6; let o, note = '';
     if (d.k === 'mini' && this.kind === 'putt') { const v = (clamp(+d.speed || 0, 1, 400) + 3) / 36 * 3.7, want = this.pv; o = { power: (v + (want - v) * pace) / this.scale, aimOff: gauss() * .012 * k, tilt: 0, loft: 0 }; note = v < want * .7 ? 'Your stroke was a bit short.' : v > want * 1.35 ? 'Your stroke was a bit long.' : 'Lovely pace.'; }
     else if (d.k === 'mini') { const hand = (+d.speed || 0) * .0568, p = clamp(hand / Math.max(9, this.pace('face') || 13), .05, 1) ** 1.6; o = { power: p + (this.power - p) * pace, aimOff: gauss() * .03 * k, tilt: 0, loft: 0 }; }
     else if (d.k === 'full' && d.e) {
@@ -238,7 +238,7 @@ ${why === 'end' && R.focus && R.cam ? `<p class="tipbox"><strong>${R.clean || 0}
   menu() {
     if (this.m) this.m = null; const o = (v, t, d) => `<label class="opt"><input type="radio" name="inp" value="${v}" ${this.input === v ? 'checked' : ''}><span><strong>${t}</strong>${d}</span></label>`;
     this.sheet(`<h2>${this.range ? 'Driving range' : 'Menu'}</h2><fieldset><legend>How you swing</legend>${o('tap', 'Swing button', 'Tap for power, tap again for accuracy.')}${o('camera', 'This camera', 'Make a real swing in front of this device.')}${o('phone', 'My phone is the camera', 'Best for TV. Your phone watches, this screen plays.')}</fieldset>
-<div class="row"><button class="main" data-a="shut">Keep playing</button>${this.range ? '' : '<button data-a="card">Scorecard</button>'}<button data-a="full">Full screen</button><button data-a="voice">Voice ${state().profile.voice ? 'on' : 'off'}</button><button data-a="exit">${this.range || this.own && !this.saves ? 'Leave' : 'Save and leave'}</button></div><p class="fine">Keys: space to swing, left and right to aim, up and down to change club, F for full screen, C for the scorecard. Putting version 3.</p>`);
+<div class="row"><button class="main" data-a="shut">Keep playing</button>${this.range ? '' : '<button data-a="card">Scorecard</button>'}<button data-a="full">Full screen</button><button data-a="voice">Voice ${state().profile.voice ? 'on' : 'off'}</button><button data-a="exit">${this.range || this.own && !this.saves ? 'Leave' : 'Save and leave'}</button></div><p class="fine">Keys: space to swing, left and right to aim, up and down to change club, F for full screen, C for the scorecard. Putting version 4.</p>`);
     this.over.querySelectorAll('[name=inp]').forEach(i => i.onchange = () => this.setInput(i.value)); this.wire();
   }
   wire() { this.over.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const a = b.dataset.a; if (a === 'full') return this.full(); if (a === 'voice') { save(s => s.profile.voice = !s.profile.voice); b.textContent = 'Voice ' + (state().profile.voice ? 'on' : 'off'); if (!state().profile.voice) hush(); return; } this.shut(); if (a === 'next') this.startHole(false); if (a === 'card') this.card(); if (a === 'exit') this.exit(); }); }
