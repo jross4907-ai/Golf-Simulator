@@ -59,8 +59,8 @@ export class Watcher {
       const p = f.p, together = Math.hypot(p[15][0] - p[16][0], p[15][1] - p[16][1]) < .22 * B || Math.min(p[15][2], p[16][2]) < .35, low = H[1] > hip[1] - .10 * B;
       if (!together || !low) { this.still = 0; this.set('set', 'Take your grip and set up to the ball'); return; }
       if (this.want && guessView(p) !== this.want) { this.still = 0; this.set('look', this.want === 'face' ? 'Turn to face the camera' : 'Turn side on, so I look along your target line'); return; }
-      if (v > .32) { this.still = 0; this.set('set', 'Set up and hold still for a second'); return; }
-      this.still ||= t; if (t - this.still > .65) { this.phase = 'ready'; this.base = H; this.B = B; this.t0 = t; this.mini = null; this.seenView = guessView(f.p); this.setLine(); this.set('ready', this.mode === 'mini' ? this.side ? 'Ready. Short shots work best with your chest facing the camera' : 'Ready. Stroke it when you like' : 'Ready. Swing when you like'); }
+      const mini = this.mode === 'mini'; if (v > (mini ? .5 : .32)) { this.still = 0; this.set('set', 'Set up and hold still for a second'); return; }
+      this.still ||= t; if (t - this.still > (mini ? .4 : .65)) { this.phase = 'ready'; this.base = H; this.B = B; this.t0 = t; this.mini = null; this.seenView = guessView(f.p); this.setLine(); this.set('ready', this.mode === 'mini' ? this.side ? 'Ready. Short shots work best with your chest facing the camera' : 'Ready. Stroke it when you like' : 'Ready. Swing when you like'); }
       return;
     }
     if (this.phase === 'ready' || this.phase === 'go') this.mode === 'mini' ? this.watchMini(f, t) : this.watchFull(D, k, t, B);
@@ -83,7 +83,7 @@ export class Watcher {
     const s = this.left ? -1 : 1, F = this.buf.slice(-12), a = [0, 0]; for (const f of F) if (f.w) for (const j of [0, 1]) a[j] += s * (f.w[11][j * 2] - f.w[12][j * 2] + f.w[23][j * 2] - f.w[24][j * 2]);
     const L = Math.hypot(...a); this.u = L > .01 ? [a[0] / L, a[1] / L] : [guessView(F.at(-1).p) === 'face' ? s : 0, 1]; this.side = Math.abs(this.u[0]) < .45;
     const q = F.map(f => this.where(f)), n = q.length, mean = j => q.reduce((v, x) => v + x[j], 0) / n; this.zero = [mean(0), mean(1)]; this.hist = [];
-    this.noise = Math.sqrt(q.reduce((v, x) => v + (x[0] - this.zero[0]) ** 2, 0) / n);
+    const sd = j => Math.sqrt(q.reduce((v, x) => v + (x[j] - this.zero[j]) ** 2, 0) / n); this.noise = this.side ? Math.max(sd(0), sd(1)) : sd(0);
   }
   /** Hands compared with the hips, in inches, so swaying on your feet does not count. Facing: [along the line, 0]. Side-on: [depth, height]. */
   where(f) {
@@ -97,11 +97,11 @@ export class Watcher {
     const done = r => { this.phase = 'cool'; this.until = t + 2; this.buf = []; this.set('done', 'Got it'); this.on.mini(r); };
     if (this.phase === 'ready' && t - this.t0 > 40) return this.arm();
     if (this.side) {                                                             // only a rough size is possible from here
-      const e = Math.hypot(x, y); if (this.phase === 'ready') { if (e > .6) { this.phase = 'go'; this.tg = this.calm = t; this.set('go', 'Stroke'); } else { this.zero[0] += (q[0] - this.zero[0]) * .06; this.zero[1] += (q[1] - this.zero[1]) * .06; } return; }
+      const e = Math.hypot(x, y), lim = Math.min(2.4, Math.max(.6, this.noise * 4)); this.on.trace?.(e, lim, true); if (this.phase === 'ready') { if (e > lim) { this.phase = 'go'; this.tg = this.calm = t; this.set('go', 'Stroke'); } else { this.zero[0] += (q[0] - this.zero[0]) * .06; this.zero[1] += (q[1] - this.zero[1]) * .06; } return; }
       m.peak = Math.max(m.peak, e); const r = m.r ||= []; r.push([t, e]); while (r.length > 2 && t - r[1][0] >= .15) r.shift(); if (Math.abs(e - r[0][1]) > .3) this.calm = t; if (e > 30) return this.arm();
-      if (t - this.tg > .6 && t - this.calm > .12 || t - this.tg > 2.2) { if (m.peak > .75) done({ speed: m.peak * 9, back: m.peak * 1.8, thru: m.peak * 1.8, side: true }); else this.arm(); } return;
+      if (t - this.tg > .6 && t - this.calm > .12 || t - this.tg > 2.2) { if (m.peak > lim * 1.25) done({ speed: m.peak * 9, back: m.peak * 1.8, thru: m.peak * 1.8, side: true }); else this.arm(); } return;
     }
-    const thr = Math.min(1.4, Math.max(.4, this.noise * 4));
+    const thr = Math.min(1.4, Math.max(.4, this.noise * 4)); this.on.trace?.(x, thr, false);
     if (this.phase === 'ready') {
       if (x < -thr) { this.phase = 'go'; this.tg = t; m.min = x; this.set('go', 'Stroke'); } else if (x > 1.6 && vx > 7) { this.phase = 'go'; this.tg = t; m.v = vx; m.push = true; this.set('go', 'Stroke'); }   // some people just push it
       else if (x > 14) this.arm(); else if (Math.abs(x) < thr) this.zero[0] += (q[0] - this.zero[0]) * .06; return;
