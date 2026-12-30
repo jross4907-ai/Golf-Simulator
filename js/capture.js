@@ -58,6 +58,9 @@ export class Watcher {
       const bad = framing(f); if (bad) { this.still = 0; this.set('look', bad); return; }
       const p = f.p, together = Math.hypot(p[15][0] - p[16][0], p[15][1] - p[16][1]) < .22 * B || Math.min(p[15][2], p[16][2]) < .35, low = H[1] > hip[1] - .10 * B;
       if (!together || !low) { this.still = 0; this.set('set', 'Take your grip and set up to the ball'); return; }
+      if (this.mode === 'mini' && guessView(p) !== 'face') {                    // from the side we can see whether you have bent over the ball yet
+        const sx = (p[11][0] + p[12][0]) / 2, hx = (p[23][0] + p[24][0]) / 2, tall = (p[23][1] + p[24][1] - p[11][1] - p[12][1]) / 2; if (Math.abs(sx - hx) < .18 * tall) { this.still = 0; this.set('set', 'Bend over the ball to get set'); return; }
+      }
       if (this.want && guessView(p) !== this.want) { this.still = 0; this.set('look', this.want === 'face' ? 'Turn to face the camera' : 'Turn side on, so I look along your target line'); return; }
       const mini = this.mode === 'mini'; if (v > (mini ? .28 : .32)) { this.still = 0; this.set('set', 'Set up and hold still for a second'); return; }
       this.still ||= t; if (t - this.still > (mini ? .9 : .65)) { this.phase = 'ready'; this.base = H; this.B = B; this.t0 = t; this.mini = null; this.seenView = guessView(f.p); this.setLine(); this.set('ready', this.mode === 'mini' ? this.side ? 'Ready. Short shots work best with your chest facing the camera' : 'Ready. Stroke it when you like' : 'Ready. Swing when you like'); }
@@ -82,9 +85,11 @@ export class Watcher {
   setLine() {
     const s = this.left ? -1 : 1, F = this.buf.slice(-12), a = [0, 0]; for (const f of F) if (f.w) for (const j of [0, 1]) a[j] += s * (f.w[11][j * 2] - f.w[12][j * 2] + f.w[23][j * 2] - f.w[24][j * 2]);
     const L = Math.hypot(...a); this.u = L > .01 ? [a[0] / L, a[1] / L] : [guessView(F.at(-1).p) === 'face' ? s : 0, 1]; this.side = Math.abs(this.u[0]) < .45;
-    const q = F.map(f => this.where(f)), n = q.length, mean = j => q.reduce((v, x) => v + x[j], 0) / n; this.zero = [mean(0), mean(1)]; this.hist = []; this.body = null; this.off = 0;
-    const sd = j => Math.sqrt(q.reduce((v, x) => v + (x[j] - this.zero[j]) ** 2, 0) / n); this.noise = this.side ? Math.max(sd(0), sd(1)) : sd(0);
+    const q = F.map(f => this.where(f)), n = q.length, end = q.slice(-5), mean = j => end.reduce((v, x) => v + x[j], 0) / end.length; this.zero = [mean(0), mean(1)]; this.hist = []; this.body = null; this.off = 0;
+    this.recent = q; this.noise = this.shake();
   }
+  /** Shake from frame to frame, in inches. Slow settling into the stance does not count. */
+  shake() { const q = this.recent, sd = j => Math.sqrt(q.slice(1).reduce((v, x, i) => v + (x[j] - q[i][j]) ** 2, 0) / Math.max(1, q.length - 1)) * 1.2; return this.side ? Math.max(sd(0), sd(1)) : sd(0); }
   /** Hands compared with the hips, in inches, so swaying on your feet does not count. Facing: [along the line, 0]. Side-on: [depth, height]. */
   where(f) {
     const inch = this.heightIn * .8 / this.B, p = f.p, hx = (p[15][0] + p[16][0] - p[23][0] - p[24][0]) / 2, hy = (p[15][1] + p[16][1] - p[23][1] - p[24][1]) / 2;
@@ -95,8 +100,8 @@ export class Watcher {
     const P = f.p, inch = this.heightIn * .8 / this.B, body = [(P[23][0] + P[24][0]) / 2 * inch, (P[23][1] + P[24][1]) / 2 * inch, (P[11][0] + P[12][0]) / 2 * inch, (P[11][1] + P[12][1]) / 2 * inch], b0 = this.body ||= body;
     // A putt is arms only. Walking, shuffling, standing up or letting go of the club means you are not set yet.
     const moved = Math.max(Math.hypot(body[0] - b0[0], body[1] - b0[1]), Math.hypot(body[2] - b0[2], body[3] - b0[3]) * .7), apart = Math.min(P[15][2], P[16][2]) > .5 && Math.hypot(P[15][0] - P[16][0], P[15][1] - P[16][1]) > .24 * this.B;
-    this.off = moved > (this.mode === 'mini' && this.chip ? 5 : 2.8) || apart ? (this.off || 0) + 1 : 0; if (this.off > 1) { this.arm(); return this.set('set', 'Set up and hold still for a second'); }
-    const q = this.where(f), h = this.hist; h.push([t, q[0] - this.zero[0], q[1] - this.zero[1]]); if (h.length > 3) h.shift(); const n = h.length, x = h.reduce((v, a) => v + a[1], 0) / n, y = h.reduce((v, a) => v + a[2], 0) / n;
+    this.off = moved > (this.chip && this.phase === 'go' ? 5 : 2.8) || apart ? (this.off || 0) + 1 : 0; if (this.off > 1) { this.arm(); return this.set('set', 'Set up and hold still for a second'); }
+    const q = this.where(f), h = this.hist; if (this.phase === 'ready') { this.recent.push(q); if (this.recent.length > 12) this.recent.shift(); this.noise = Math.min(this.noise, this.shake()); } h.push([t, q[0] - this.zero[0], q[1] - this.zero[1]]); if (h.length > 3) h.shift(); const n = h.length, x = h.reduce((v, a) => v + a[1], 0) / n, y = h.reduce((v, a) => v + a[2], 0) / n;
     const m = this.mini ||= { min: 0, max: 0, v: 0, px: x, pt: t, peak: 0 }, vx = (x - m.px) / Math.max(.005, t - m.pt); m.px = x; m.pt = t;
     const done = r => { this.phase = 'cool'; this.until = t + 2; this.buf = []; this.set('done', 'Got it'); this.on.mini(r); };
     if (this.phase === 'ready' && t - this.t0 > 40) return this.arm();
@@ -105,13 +110,13 @@ export class Watcher {
       m.peak = Math.max(m.peak, e); const r = m.r ||= []; r.push([t, e]); while (r.length > 2 && t - r[1][0] >= .15) r.shift(); if (Math.abs(e - r[0][1]) > .3) this.calm = t; if (Math.abs(y) > (this.chip ? 15 : 6)) return this.arm();                                                  // hands lifted: not a putt
       if (t - this.tg > .6 && t - this.calm > .12 || t - this.tg > 2.2) { if (m.peak > lim * 1.35) done({ speed: m.peak * 9, back: m.peak * 1.8, thru: m.peak * 1.8, side: true }); else this.arm(); } return;
     }
-    const thr = Math.min(1.6, Math.max(.7, this.noise * 5)); this.on.trace?.(x, thr, false);
+    const thr = Math.min(1.6, Math.max(.9, this.noise * 5)); this.on.trace?.(x, thr, false);
     if (this.phase === 'ready') {
       if (x < -thr) { this.phase = 'go'; this.tg = t; m.min = x; this.set('go', 'Stroke'); } else if (x > 5) this.arm(); else if (Math.abs(x) < thr) this.zero[0] += (q[0] - this.zero[0]) * .06; return;
     }
     m.min = Math.min(m.min, x); m.max = Math.max(m.max, x); if (x < 3.3 && vx > m.v) m.v = vx;
     const gone = x - m.min, stopped = m.v > 2.5 && gone > -.6 * m.min && vx < m.v * .2;                                          // some people stop at the ball
-    if (!m.hit && m.v > 4 && m.min < -1 && gone > 1.4 && t - this.tg > .2 && (x > -.3 || stopped)) m.hit = t;
+    if (!m.hit && m.v > 4 && m.min < -1.2 && gone > 1.4 && t - this.tg > .2 && (x > -.3 || stopped)) m.hit = t;
     if (m.hit && t - m.hit > .16) return done({ speed: m.v, back: -m.min, thru: m.max });
     if (t - this.tg > 2.6) this.arm();
   }

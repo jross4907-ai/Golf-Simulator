@@ -155,7 +155,8 @@ export class World {
   swing(fast, onHit) { const s = SWINGS[this.kind]; this.anim = { t: fast ? s.top + (s.impact - s.top) * .2 : 0, s, onHit, rate: 1 }; this.ring.visible = this.line.visible = this.dm.visible = false; }
   flightCam(b, target, stage) {
     const v = Math.hypot(b.vx, b.vz), P = this.H.pin;
-    if (this.kind === 'putt') { const d = V3(target[0] - b.x, 0, target[1] - b.z), m = d.length(); if (m > .6) { d.normalize(); this.want.p.lerp(V3(b.x - d.x * 3.2, b.y + 1.5, b.z - d.z * 3.2), .05); } this.want.l.set(b.x + (P.x - b.x) * .45, b.y, b.z + (P.z - b.z) * .45); this.want.k = 2.2; return; }
+    if (this.kind === 'putt') { if (Math.hypot(b.x - this.g.position.x, b.z - this.g.position.z) > 2) this.g.visible = false;   // step aside so the hole is in view
+      const d = V3(target[0] - b.x, 0, target[1] - b.z), m = d.length(); if (m > .6) { d.normalize(); this.want.p.lerp(V3(b.x - d.x * 3.2, b.y + 1.5, b.z - d.z * 3.2), .05); } this.want.l.set(b.x + (P.x - b.x) * .45, b.y, b.z + (P.z - b.z) * .45); this.want.k = 2.2; return; }
     if (stage === 'tee') { this.want.l.set(b.x, b.y * .9 + .4, b.z); this.want.f = 40; this.want.k = 5; return; }
     const dx = Math.sin(this.aim), dz = -Math.cos(this.aim), bk = b.air ? 17 : 9; const cx = b.x - dx * bk, cz = b.z - dz * bk; this.want.p.set(cx, Math.max(this.H.h(cx, cz) + 2.4, b.y + (b.air ? 4.5 : 3)), cz); this.want.l.set(b.x + dx * 8, b.y, b.z + dz * 8); this.want.f = 48; this.want.k = v > 3 ? 4 : 2;
   }
